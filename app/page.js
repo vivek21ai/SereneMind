@@ -1,6 +1,9 @@
 'use client';
 
+import Header from './components/Header';
+import Footer from './components/Footer';
 import { useState, useRef, useEffect } from 'react';
+import { Send, Mic, UploadCloud, X } from 'lucide-react';
 
 export default function Home() {
   const [messages, setMessages] = useState([]);
@@ -9,6 +12,10 @@ export default function Home() {
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [finalTranscript, setFinalTranscript] = useState('');
+  const [selectedFileName, setSelectedFileName] = useState('');
+  const [imagePreview, setImagePreview] = useState(null);
+  const [showModal, setShowModal] = useState(false);
+
   const recognitionRef = useRef(null);
   const audioContextRef = useRef(null);
   const analyserRef = useRef(null);
@@ -70,16 +77,12 @@ export default function Home() {
       canvasCtx.lineWidth = 2;
       canvasCtx.strokeStyle = 'rgb(255, 255, 255)';
       canvasCtx.beginPath();
-      const sliceWidth = (canvas.width * 1.0) / bufferLength;
+      const sliceWidth = canvas.width / bufferLength;
       let x = 0;
       for (let i = 0; i < bufferLength; i++) {
         const v = dataArrayRef.current[i] / 128.0;
         const y = (v * canvas.height) / 2;
-        if (i === 0) {
-          canvasCtx.moveTo(x, y);
-        } else {
-          canvasCtx.lineTo(x, y);
-        }
+        i === 0 ? canvasCtx.moveTo(x, y) : canvasCtx.lineTo(x, y);
         x += sliceWidth;
       }
       canvasCtx.lineTo(canvas.width, canvas.height / 2);
@@ -97,9 +100,7 @@ export default function Home() {
         let interimTranscript = '';
         for (let i = event.resultIndex; i < event.results.length; ++i) {
           if (event.results[i].isFinal) {
-            setFinalTranscript(
-              (prev) => prev + event.results[i][0].transcript
-            );
+            setFinalTranscript((prev) => prev + event.results[i][0].transcript);
           } else {
             interimTranscript += event.results[i][0].transcript;
           }
@@ -113,60 +114,75 @@ export default function Home() {
   };
 
   const stopListening = () => {
-    if (recognitionRef.current) {
-      recognitionRef.current.stop();
+    if (recognitionRef.current) recognitionRef.current.stop();
+  };
+
+  const handleImageChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      setSelectedFileName(file.name);
+      const reader = new FileReader();
+      reader.onload = () => setImagePreview(reader.result);
+      reader.readAsDataURL(file);
     }
+  };
+
+  const handleRemoveImage = () => {
+    setSelectedFileName('');
+    setImagePreview(null);
   };
 
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    const message = e.target.message.value;
-    const image = e.target.image.files[0];
-    if (!message && !image) return;
+    const form = e.target;
+    const message = form.message.value.trim();
+    const imageFile = form.image.files[0];
+
+    if (!message && !imageFile) return;
 
     let imageUrl = '';
-    if (image) {
-      const reader = new FileReader();
-      reader.readAsDataURL(image);
-      await new Promise((resolve) => {
-        reader.onload = () => {
-          imageUrl = reader.result;
-          resolve();
-        };
+    if (imageFile) {
+      imageUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(imageFile);
       });
     }
 
-    setMessages([...messages, { text: message, sender: 'user', image: imageUrl }]);
-    e.target.message.value = '';
-    e.target.image.value = '';
+    const newUserMessage = {
+      text: message,
+      sender: 'user',
+      image: imageUrl || null,
+    };
 
-    fetch('/api/chat', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        message,
-        image: imageUrl,
-        history: messages.map((msg) => ({
-          role: msg.sender === 'user' ? 'user' : 'model',
-          parts: [{ text: msg.text }],
-        })),
-      }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        setMessages((prevMessages) => [
-          ...prevMessages,
-          { text: data.text, sender: 'ai' },
-        ]);
+    setMessages((prev) => [...prev, newUserMessage]);
+
+    form.reset();
+    handleRemoveImage();
+
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message,
+          image: imageUrl,
+          history: messages.map((msg) => ({
+            role: msg.sender === 'user' ? 'user' : 'model',
+            parts: [{ text: msg.text }],
+          })),
+        }),
       });
+
+      const data = await response.json();
+      setMessages((prev) => [...prev, { text: data.text, sender: 'ai' }]);
+    } catch (error) {
+      console.error('Error sending message:', error);
+    }
   };
 
-  const handleVoiceClick = () => {
-    setIsListening(true);
-  };
-
+  const handleVoiceClick = () => setIsListening(true);
   const handleDoneClick = () => {
     setIsListening(false);
     setIsProcessing(false);
@@ -179,15 +195,10 @@ export default function Home() {
     if (messageToSend) {
       setIsProcessing(true);
       setIsListening(false);
-      setMessages((prevMessages) => [
-        ...prevMessages,
-        { text: messageToSend, sender: 'user' },
-      ]);
+      setMessages((prev) => [...prev, { text: messageToSend, sender: 'user' }]);
       fetch('/api/chat', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: messageToSend,
           history: messages.map((msg) => ({
@@ -198,10 +209,7 @@ export default function Home() {
       })
         .then((res) => res.json())
         .then((data) => {
-          setMessages((prevMessages) => [
-            ...prevMessages,
-            { text: data.text, sender: 'ai' },
-          ]);
+          setMessages((prev) => [...prev, { text: data.text, sender: 'ai' }]);
           const utterance = new SpeechSynthesisUtterance(data.text);
           utterance.onstart = () => {
             setIsProcessing(false);
@@ -223,60 +231,137 @@ export default function Home() {
   };
 
   return (
-    <div className="flex flex-col h-screen bg-gray-200">
-      <header className="bg-blue-700 text-white p-4 text-center shadow-md">
-        <h1 className="text-3xl font-bold">Intelligent Medical Consultation</h1>
-      </header>
-      <main className="flex-1 p-4 overflow-y-auto">
-        <div className="max-w-3xl mx-auto">
-          <div className="space-y-4">
-            {messages.map((msg, index) => (
-              <div
-                key={index}
-                className={`p-3 rounded-lg max-w-lg ${
-                  msg.sender === 'user'
-                    ? 'bg-blue-500 text-white self-end ml-auto'
-                    : 'bg-gray-300 text-black self-start'
-                }`}
-              >
-                {msg.image && <img src={msg.image} alt="upload" className="mb-2" />}
-                {msg.text}
-              </div>
-            ))}
-          </div>
+    <div className="flex flex-col min-h-screen">
+      <Header />
+
+      <main className="flex-1 bg-gray-200 overflow-y-auto">
+  <div className="max-w-3xl mx-auto p-4">
+    <div className="space-y-4">
+      {messages.length === 0 ? (
+        <div className="min-h-[60vh] flex items-center justify-center text-gray-600 text-lg">
+          No chats yet
         </div>
-      </main>
+      ) : (
+        messages.map((msg, index) => (
+          <div
+            key={index}
+            className={`p-4 rounded-lg max-w-full whitespace-pre-wrap break-words leading-relaxed shadow-sm ${
+              msg.sender === 'user'
+                ? 'bg-blue-500 text-white self-end ml-auto'
+                : 'bg-white text-gray-800 border border-gray-300 self-start'
+            }`}
+          >
+            {msg.image && (
+              <img
+                src={msg.image}
+                alt="upload"
+                className="mb-3 h-24 w-auto object-contain rounded cursor-pointer hover:opacity-90"
+                onClick={() => {
+                  setImagePreview(msg.image);
+                  setShowModal(true);
+                }}
+              />
+            )}
+            <div className="space-y-2">
+              {msg.text.split('\n').map((line, i) => (
+                <p key={i}>
+                  {line.startsWith('**') && line.endsWith('**') ? (
+                    <strong className="block text-base text-gray-900 font-semibold">
+                      {line.replace(/\*\*/g, '')}
+                    </strong>
+                  ) : line.startsWith('* ') ? (
+                    <li className="ml-5 list-disc">{line.replace('* ', '')}</li>
+                  ) : (
+                    line
+                  )}
+                </p>
+              ))}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  </div>
+</main>
+
+
+
       <footer className="p-4 bg-white border-t">
         <div className="max-w-3xl mx-auto">
-          <form onSubmit={handleSendMessage} className="flex items-center">
-            <textarea
-              name="message"
-              placeholder="Ask a medical question..."
-              className="flex-1 p-2 border rounded-lg"
-              rows="1"
-            ></textarea>
-            <input type="file" name="image" className="ml-2 text-gray-700" accept="image/*" />
-            <button type="submit" className="ml-2 px-4 py-2 bg-blue-700 text-white rounded-lg hover:bg-blue-800">
-              Send
-            </button>
+          <form
+            onSubmit={handleSendMessage}
+            className="flex flex-col gap-4 p-4 bg-white rounded-lg shadow"
+          >
+            {imagePreview && (
+              <div className="relative max-w-xs mx-auto">
+                <img
+                  src={imagePreview}
+                  alt="Preview"
+                  className="rounded shadow w-full cursor-pointer"
+                  onClick={() => setShowModal(true)}
+                />
+                <button
+                  type="button"
+                  onClick={handleRemoveImage}
+                  className="absolute top-1 right-1 bg-black bg-opacity-50 text-white p-1 rounded-full hover:bg-opacity-80"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <textarea
+                name="message"
+                placeholder="Ask a medical question..."
+                className="flex-1 p-3 border border-gray-300 rounded-lg resize-none text-black focus:outline-none focus:ring-2 focus:ring-blue-500"
+                rows="1"
+              ></textarea>
+
+              <label className="flex flex-col sm:flex-row items-start gap-1 cursor-pointer text-sm text-gray-700 hover:text-blue-600 transition-colors">
+                <input
+                  type="file"
+                  name="image"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleImageChange}
+                />
+                <div className="flex items-center gap-1 px-3 py-2 border border-dashed border-gray-400 rounded-md hover:border-blue-500 transition-all">
+                  <UploadCloud className="w-4 h-4 text-gray-600" />
+                  <span>Upload Image</span>
+                </div>
+                {selectedFileName && (
+                  <span className="text-xs text-gray-500 mt-1 pl-1 break-all">{selectedFileName}</span>
+                )}
+              </label>
+
+              <button
+                type="submit"
+                className="flex items-center gap-2 px-4 py-2 bg-blue-700 text-white rounded-lg hover:bg-blue-800 transition"
+              >
+                <Send className="w-4 h-4" />
+                Send
+              </button>
+            </div>
           </form>
+
           <button
             onClick={handleVoiceClick}
-            className="mt-2 w-full px-4 py-2 bg-green-600 text-white rounded-lg"
+            className="mt-2 w-full px-4 py-2 bg-green-600 text-white rounded-lg flex justify-center items-center gap-2 hover:bg-green-700"
           >
+            <Mic className="w-4 h-4" />
             Voice Chat
           </button>
         </div>
       </footer>
 
       {(isListening || isSpeaking) && (
-        <div className="fixed bottom-4 right-4 bg-black bg-opacity-80 p-4 rounded shadow-lg text-white w-96 z-50">
+        <div className="fixed bottom-4 left-4 right-4 bg-black bg-opacity-80 p-4 rounded shadow-lg text-white z-50">
           {isProcessing ? (
-            <div className="loader"></div>
+            <div className="loader mx-auto"></div>
           ) : (
             <>
-              <canvas ref={canvasRef} width="300" height="150"></canvas>
-
+              <canvas ref={canvasRef} width="300" height="150" className="mx-auto"></canvas>
               {isListening && (
                 <>
                   <textarea
@@ -286,31 +371,19 @@ export default function Home() {
                     className="mt-4 p-2 w-full text-black rounded"
                     rows="3"
                   />
-                  <p className="mt-2 text-sm text-gray-400">
-                    When you are finished speaking, click OK.
-                  </p>
-                  <div className="flex gap-4 mt-4">
-                    <button
-                      onClick={handleOkClick}
-                      className="px-6 py-3 bg-green-600 rounded-lg"
-                    >
+                  <p className="mt-2 text-sm text-gray-400">When you are finished speaking, click OK.</p>
+                  <div className="flex flex-col sm:flex-row gap-2 mt-4">
+                    <button onClick={handleOkClick} className="px-6 py-3 bg-green-600 rounded-lg">
                       OK
                     </button>
-                    <button
-                      onClick={handleDoneClick}
-                      className="px-6 py-3 bg-red-600 rounded-lg"
-                    >
+                    <button onClick={handleDoneClick} className="px-6 py-3 bg-red-600 rounded-lg">
                       Done
                     </button>
                   </div>
                 </>
               )}
-
               {isSpeaking && (
-                <button
-                  onClick={handleStopSpeaking}
-                  className="mt-4 px-6 py-3 bg-red-600 rounded-lg"
-                >
+                <button onClick={handleStopSpeaking} className="mt-4 px-6 py-3 bg-red-600 rounded-lg w-full">
                   Stop Speaking
                 </button>
               )}
@@ -318,6 +391,23 @@ export default function Home() {
           )}
         </div>
       )}
+
+      {/* Modal Image Viewer */}
+      {showModal && imagePreview && (
+        <div className="fixed inset-0 bg-black bg-opacity-75 z-50 flex items-center justify-center">
+          <div className="relative bg-white rounded-lg max-w-4xl p-2">
+            <button
+              onClick={() => setShowModal(false)}
+              className="absolute top-2 right-2 text-black hover:text-red-600 text-xl"
+            >
+              &times;
+            </button>
+            <img src={imagePreview} alt="Full Preview" className="max-h-[80vh] max-w-[90vw] object-contain" />
+          </div>
+        </div>
+      )}
+
+      <Footer />
     </div>
   );
 }
