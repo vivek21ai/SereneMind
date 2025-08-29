@@ -1,7 +1,5 @@
 'use client';
 
-import Header from './components/Header';
-import Footer from './components/Footer';
 import { useState, useRef, useEffect } from 'react';
 import { Send, Mic, UploadCloud, X } from 'lucide-react';
 
@@ -232,7 +230,13 @@ export default function Home() {
 
   return (
     <div className="flex flex-col min-h-screen">
-      <Header />
+      {/* Simple Header */}
+      <div className="bg-white border-b border-gray-300 p-4">
+        <div className="max-w-3xl mx-auto">
+          <h1 className="text-2xl font-bold text-gray-800 text-center">MedChat AI</h1>
+          <p className="text-gray-600 text-center mt-1">Your AI Medical Assistant</p>
+        </div>
+      </div>
 
       <main className="flex-1 bg-gray-200 overflow-y-auto">
   <div className="max-w-3xl mx-auto p-4">
@@ -407,7 +411,6 @@ export default function Home() {
         </div>
       )}
 
-      <Footer />
     </div>
   );
 }

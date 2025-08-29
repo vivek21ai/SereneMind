@@ -1,6 +1,6 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+const genAI = new GoogleGenerativeAI(process.env.GOOGLE_API_KEY || 'AIzaSyDXp7gG8-g9QeHHiNcIR12LX0A05SFTjwA');
 
 function fileToGenerativePart(data, mimeType) {
   return {
